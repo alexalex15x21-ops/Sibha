@@ -1,27 +1,15 @@
-name: Build Signed Android APK
+name: Build Anis Al-Muslim APK
 
 on:
   push:
-    branches: [main, master]
+    branches: [ main, master ]
   workflow_dispatch:
 
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Extract the zip inside the runner
-        run: |
-          ZIP=$(ls -1 *.zip | head -n 1)
-          if [ -z "$ZIP" ]; then echo "No zip file found in repo root"; exit 1; fi
-          mkdir -p app
-          unzip -q "$ZIP" -d app
-          if [ ! -f app/package.json ]; then
-            SUB=$(dirname "$(find app -maxdepth 2 -name package.json | head -n 1)")
-            mv "$SUB"/* app/ 2>/dev/null || true
-          fi
+      - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
@@ -32,51 +20,49 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Download Quran and Hadith data (bundled offline in the app)
-        working-directory: app
+      - name: Download Quran data
         run: python3 native/fetch_data.py
 
       - name: Install dependencies
-        working-directory: app
         run: npm install
 
-      - name: Add Android platform and sync
-        working-directory: app
-        run: |
-          npx cap add android
-          bash native/setup.sh
-          npx cap sync android
+      - name: Add Android platform
+        run: npx cap add android
 
-      - name: Set version (increases on every build)
-        working-directory: app/android/app
-        run: |
-          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" build.gradle
-          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" build.gradle
-          grep -n "version" build.gradle
+      - name: Apply native code, app name "أنيس المسلم" and logo icons
+        run: bash native/setup.sh
 
-      - name: Build release APK (unsigned)
-        working-directory: app/android
+      - name: Configure release signing
+        run: |
+          python3 - <<'PY'
+          import re
+          p = 'android/app/build.gradle'
+          s = open(p, encoding='utf-8').read()
+          if 'signing.properties' not in s:
+              head = ('def sebhaProps = new Properties()\n'
+                      'sebhaProps.load(new FileInputStream(rootProject.file("../signing.properties")))\n\n')
+              s = head + s
+              sc = ('    signingConfigs {\n'
+                    '        release {\n'
+                    '            storeFile rootProject.file("../" + sebhaProps["storeFile"])\n'
+                    '            storePassword sebhaProps["storePassword"]\n'
+                    '            keyAlias sebhaProps["keyAlias"]\n'
+                    '            keyPassword sebhaProps["keyPassword"]\n'
+                    '        }\n'
+                    '    }\n')
+              s = s.replace('    buildTypes {', sc + '    buildTypes {', 1)
+              s = re.sub(r'(buildTypes\s*\{\s*release\s*\{)', r'\1\n            signingConfig signingConfigs.release', s, count=1)
+              open(p, 'w', encoding='utf-8').write(s)
+          print('signing configured')
+          PY
+
+      - name: Sync web assets
+        run: npx cap sync android
+
+      - name: Build release APK
+        working-directory: android
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      - name: Sign APK with the key inside the zip
-        run: |
-          set -e
-          KS=app/$(grep '^storeFile=' app/signing.properties | cut -d= -f2-)
-          SP=$(grep '^storePassword=' app/signing.properties | cut -d= -f2-)
-          KA=$(grep '^keyAlias=' app/signing.properties | cut -d= -f2-)
-          KP=$(grep '^keyPassword=' app/signing.properties | cut -d= -f2-)
-          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
-          UNSIGNED=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
-          $BT/zipalign -p -f 4 $UNSIGNED aligned.apk
-          $BT/apksigner sign --ks "$KS" --ks-key-alias "$KA" \
-            --ks-pass pass:"$SP" --key-pass pass:"$KP" \
-            --out sebha-signed.apk aligned.apk
-          $BT/apksigner verify --print-certs sebha-signed.apk
-
-      - name: Upload signed APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: sebha-signed-apk
-          path: sebha-signed.apk
+      -
