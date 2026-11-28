@@ -79,6 +79,9 @@ jobs:
           PY
           grep -n "applicationId\|versionCode\|versionName" android/app/build.gradle
 
+      - name: Show SDK levels (supported Android versions)
+        run: grep -n "minSdkVersion\|compileSdkVersion\|targetSdkVersion" android/variables.gradle
+
       - name: Sync web assets
         run: npx cap sync android
 
