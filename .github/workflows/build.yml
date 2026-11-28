@@ -20,6 +20,15 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Extract project zip (if uploaded as a zip)
+        run: |
+          if [ ! -d native ]; then
+            ZIP=$(ls *.zip 2>/dev/null | head -n 1)
+            if [ -z "$ZIP" ]; then echo "No project files or zip found in repo root"; ls -la; exit 1; fi
+            unzip -oq "$ZIP"
+          fi
+          ls -la
+
       - name: Download Quran data
         run: python3 native/fetch_data.py
 
