@@ -32,6 +32,10 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: Download Quran and Hadith data (bundled offline in the app)
+        working-directory: app
+        run: python3 native/fetch_data.py
+
       - name: Install dependencies
         working-directory: app
         run: npm install
