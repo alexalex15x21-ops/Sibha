@@ -1,0 +1,77 @@
+name: Build Signed Android APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Extract the zip inside the runner
+        run: |
+          ZIP=$(ls -1 *.zip | head -n 1)
+          if [ -z "$ZIP" ]; then echo "No zip file found in repo root"; exit 1; fi
+          mkdir -p app
+          unzip -q "$ZIP" -d app
+          if [ ! -f app/package.json ]; then
+            SUB=$(dirname "$(find app -maxdepth 2 -name package.json | head -n 1)")
+            mv "$SUB"/* app/ 2>/dev/null || true
+          fi
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install dependencies
+        working-directory: app
+        run: npm install
+
+      - name: Add Android platform and sync
+        working-directory: app
+        run: |
+          npx cap add android
+          npx cap sync android
+
+      - name: Set version (increases on every build)
+        working-directory: app/android/app
+        run: |
+          sed -i "s/versionCode 1/versionCode ${{ github.run_number }}/" build.gradle
+          sed -i "s/versionName \"1.0\"/versionName \"1.0.${{ github.run_number }}\"/" build.gradle
+          grep -n "version" build.gradle
+
+      - name: Build release APK (unsigned)
+        working-directory: app/android
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon
+
+      - name: Sign APK with the key inside the zip
+        run: |
+          set -e
+          KS=app/$(grep '^storeFile=' app/signing.properties | cut -d= -f2-)
+          SP=$(grep '^storePassword=' app/signing.properties | cut -d= -f2-)
+          KA=$(grep '^keyAlias=' app/signing.properties | cut -d= -f2-)
+          KP=$(grep '^keyPassword=' app/signing.properties | cut -d= -f2-)
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -n 1)
+          UNSIGNED=app/android/app/build/outputs/apk/release/app-release-unsigned.apk
+          $BT/zipalign -p -f 4 $UNSIGNED aligned.apk
+          $BT/apksigner sign --ks "$KS" --ks-key-alias "$KA" \
+            --ks-pass pass:"$SP" --key-pass pass:"$KP" \
+            --out sebha-signed.apk aligned.apk
+          $BT/apksigner verify --print-certs sebha-signed.apk
+
+      - name: Upload signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: sebha-signed-apk
+          path: sebha-signed.apk
