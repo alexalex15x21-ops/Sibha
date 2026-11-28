@@ -65,6 +65,20 @@ jobs:
           print('signing configured')
           PY
 
+      - name: Set version (always higher than previous builds, so it updates in place)
+        run: |
+          python3 - <<'PY'
+          import re, os
+          n = int(os.environ['GITHUB_RUN_NUMBER'])
+          p = 'android/app/build.gradle'
+          s = open(p, encoding='utf-8').read()
+          s = re.sub(r'versionCode\s+\d+', 'versionCode %d' % (100 + n), s, count=1)
+          s = re.sub(r'versionName\s+"[^"]*"', 'versionName "1.%d"' % n, s, count=1)
+          open(p, 'w', encoding='utf-8').write(s)
+          print('versionCode', 100 + n)
+          PY
+          grep -n "applicationId\|versionCode\|versionName" android/app/build.gradle
+
       - name: Sync web assets
         run: npx cap sync android
 
@@ -73,6 +87,11 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
+
+      - name: Verify signature
+        run: |
+          APKSIGNER=$(ls $ANDROID_HOME/build-tools/*/apksigner | sort -V | tail -n 1)
+          $APKSIGNER verify --print-certs android/app/build/outputs/apk/release/app-release.apk
 
       - name: Rename APK
         run: cp android/app/build/outputs/apk/release/app-release.apk Anis-Al-Muslim.apk
