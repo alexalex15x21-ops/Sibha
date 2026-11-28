@@ -65,4 +65,10 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
 
-      -
+      - name: Rename APK
+        run: cp android/app/build/outputs/apk/release/app-release.apk Anis-Al-Muslim.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Anis-Al-Muslim-APK
+          path: Anis-Al-Muslim.apk
