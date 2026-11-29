@@ -20,14 +20,27 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Extract project zip (if uploaded as a zip)
+      - name: Extract project zip (works with any zip name or nested folder)
         run: |
-          if [ ! -d native ]; then
-            ZIP=$(ls *.zip 2>/dev/null | head -n 1)
-            if [ -z "$ZIP" ]; then echo "No project files or zip found in repo root"; ls -la; exit 1; fi
-            unzip -oq "$ZIP"
+          set -e
+          ZIP=$(find . -maxdepth 2 -iname '*.zip' -not -path './node_modules/*' | head -n 1)
+          if [ -n "$ZIP" ]; then
+            echo "Found zip: $ZIP"
+            rm -rf /tmp/proj && mkdir -p /tmp/proj
+            unzip -oq "$ZIP" -d /tmp/proj
+            FD=$(find /tmp/proj -path '*/native/fetch_data.py' -not -path '*/__MACOSX/*' | head -n 1)
+            if [ -z "$FD" ]; then echo "native/fetch_data.py not found inside $ZIP"; find /tmp/proj -maxdepth 3 | head -50; exit 1; fi
+            ROOT=$(dirname "$(dirname "$FD")")
+            echo "Project root inside zip: $ROOT"
+            cp -a "$ROOT"/. .
           fi
-          ls -la
+          if [ ! -f native/fetch_data.py ]; then echo "Project files not found"; ls -la; exit 1; fi
+          ls -la; ls -la www native
+
+      - name: Check Madina font is present
+        run: |
+          if [ -f www/fonts/UthmanicHafs.ttf ]; then ls -l www/fonts/UthmanicHafs.ttf
+          else echo "Font not in project; fetch_data.py will try to download it"; fi
 
       - name: Download Quran data
         run: python3 native/fetch_data.py
@@ -38,7 +51,7 @@ jobs:
       - name: Add Android platform
         run: npx cap add android
 
-      - name: Apply native code, app name "أنيس المسلم" and logo icons
+      - name: Apply native code, app name and logo icons
         run: bash native/setup.sh
 
       - name: Configure release signing
@@ -65,7 +78,7 @@ jobs:
           print('signing configured')
           PY
 
-      - name: Set version (always higher than previous builds, so it updates in place)
+      - name: Set version
         run: |
           python3 - <<'PY'
           import re, os
@@ -79,7 +92,7 @@ jobs:
           PY
           grep -n "applicationId\|versionCode\|versionName" android/app/build.gradle
 
-      - name: Show SDK levels (supported Android versions)
+      - name: Show SDK levels
         run: grep -n "minSdkVersion\|compileSdkVersion\|targetSdkVersion" android/variables.gradle
 
       - name: Sync web assets
