@@ -28,11 +28,13 @@ jobs:
             echo "Found zip: $ZIP"
             rm -rf /tmp/proj && mkdir -p /tmp/proj
             unzip -oq "$ZIP" -d /tmp/proj
+            chmod -R u+rwX,go+rX /tmp/proj
             FD=$(find /tmp/proj -path '*/native/fetch_data.py' -not -path '*/__MACOSX/*' | head -n 1)
             if [ -z "$FD" ]; then echo "native/fetch_data.py not found inside $ZIP"; find /tmp/proj -maxdepth 3 | head -50; exit 1; fi
             ROOT=$(dirname "$(dirname "$FD")")
             echo "Project root inside zip: $ROOT"
-            cp -a "$ROOT"/. .
+            cp -rf "$ROOT"/. .
+            chmod -R u+rwX .
           fi
           if [ ! -f native/fetch_data.py ]; then echo "Project files not found"; ls -la; exit 1; fi
           ls -la; ls -la www native
